@@ -1,0 +1,64 @@
+// The skier: a real figure whose skeleton is posed every frame from what the physics says. No canned animation.
+import * as T from 'three';
+import {clamp,mix} from './course.js';
+const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),UP=V(0,1,0),Q=()=>new T.Quaternion();
+const basis=(d,p)=>{const y=d.clone().normalize(),z=p.clone().addScaledVector(y,-p.dot(y)).normalize(),x=V().crossVectors(y,z);return new T.Matrix4().makeBasis(x,y,z)};
+const turn=(d0,p0,d1,p1)=>Q().setFromRotationMatrix(basis(d1,p1).multiply(basis(d0,p0).transpose()));
+export class SkierView{
+  constructor(scene,A){this.root=new T.Group();this.body=new T.Group();this.root.add(this.body);scene.add(this.root);
+    const rig=A.man.scene;this.body.add(rig);rig.updateMatrixWorld(true);this.b={};let skin;rig.traverse(o=>{if(o.isBone)this.b[o.name]=o;if(o.isSkinnedMesh)skin=o});
+    skin.material=new T.MeshStandardMaterial({map:A.skier,normalMap:A.skierN,normalScale:new T.Vector2(1.1,1.1),roughness:.72,metalness:0,envMapIntensity:0});skin.castShadow=true;skin.receiveShadow=true;skin.frustumCulled=false;
+    this.rest={};for(const n in this.b){const o=this.b[n];this.rest[n]={q:o.getWorldQuaternion(Q()),p:o.getWorldPosition(V()),l:o.position.clone(),up:this.b[o.parent?.name]?o.parent.name:null}}this.base=this.b.Hips.parent.getWorldQuaternion(Q());this.baseM=this.b.Hips.parent.matrixWorld.clone().invert();
+    const R=n=>this.rest[n].p,limb=(a,b,c)=>{const A=R(a),B=R(b),C=R(c),d=V().subVectors(C,A).normalize(),m=V().subVectors(B,A);return{a,b,c,l1:A.distanceTo(B),l2:B.distanceTo(C),d1:V().subVectors(B,A).normalize(),d2:V().subVectors(C,B).normalize(),pole:m.addScaledVector(d,-m.dot(d)).normalize()}};
+    this.legs=[-1,1].map(o=>{const n=o<0?'Left':'Right';return{o,...limb(n+'UpLeg',n+'Leg',n+'Foot'),toe:n+'ToeBase'}});this.arms=[-1,1].map(o=>{const n=o<0?'Left':'Right';return{o,...limb(n+'Arm',n+'ForeArm',n+'Hand'),sh:n+'Shoulder'}});
+    // a full helmet and big goggles, over the head the model came with: fixed to the head bone, so they turn and nod with it
+    {const hb=this.b.Head,top=this.b.HeadTop_End||this.b.HeadTop||null,hp=R('Head'),tp=top?this.rest[top.name].p:hp.clone().add(V(0,.2,0)),r=hp.distanceTo(tp)*.5*1.40,cen=hp.clone().lerp(tp,.58);
+      const fw=V().subVectors(R('LeftToeBase'),R('LeftFoot')).setY(0).normalize(),yaw=Math.atan2(fw.x,fw.z),k=1/hb.getWorldScale(V()).x;
+      const G=new T.Group(),shell=new T.MeshStandardMaterial({color:0x121216,roughness:.32,metalness:.1}),lens=new T.MeshStandardMaterial({color:0xff9d1f,roughness:.12,metalness:.75,emissive:0x5a2c00,emissiveIntensity:.6}),band=new T.MeshStandardMaterial({color:0x1d1d23,roughness:.8});
+      const dome=new T.Mesh(new T.SphereGeometry(r,28,20,0,Math.PI*2,0,2.05),shell);dome.scale.set(1.02,1.04,1.16);dome.position.y=r*.06;
+      const ears=new T.Mesh(new T.SphereGeometry(r*.98,24,14,0,Math.PI*2,1.75,.75),shell);ears.scale.set(1.04,1,1.02);ears.position.set(0,r*.06,-r*.08);
+      const brim=new T.Mesh(new T.CylinderGeometry(r*1.03,r*1.06,r*.1,28,1,true,-.95,1.9),shell);brim.position.set(0,r*.5,r*.16);
+      const frame=new T.Mesh(new T.CylinderGeometry(r*1.07,r*1.07,r*.74,28,1,true,-1.12,2.24),band),glass=new T.Mesh(new T.CylinderGeometry(r*1.1,r*1.08,r*.6,28,1,true,-.98,1.96),lens);frame.position.set(0,-r*.12,r*.22);glass.position.set(0,-r*.12,r*.24);frame.scale.y=glass.scale.y=1.12;
+      const strap=new T.Mesh(new T.CylinderGeometry(r*1.06,r*1.06,r*.3,28,1,true,1.12,Math.PI*2-2.24),band);strap.position.set(0,r*.1,0);strap.scale.set(1,1,1.14);
+      G.add(dome,ears,brim,frame,glass,strap);{const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');x.translate(128-20*4,128-25*4);x.scale(4,4);x.fillStyle='#fff';for(const d of ['M24.9293 19.9991C24.9293 22.7602 22.6975 24.9988 19.9431 24.9988V29.9986C25.4496 29.9986 29.9156 25.5213 29.9156 19.9991C29.9156 14.4768 25.4496 9.99951 19.9431 9.99951C18.1279 9.99951 16.423 10.486 14.9568 11.3395C11.975 13.0669 9.97058 16.2988 9.97058 20.0013V45.0001L14.4546 49.4954L14.9568 49.9999V20.0013C14.9568 17.2402 17.1887 15.0015 19.9431 15.0015C22.6975 15.0015 24.9293 17.2402 24.9293 20.0013V19.9991Z', 'M19.945 0C16.3123 0 12.9071 0.97518 9.97251 2.6778C8.09422 3.76559 6.41187 5.15066 4.98626 6.77221C1.8828 10.2968 0 14.9295 0 19.9991V34.9984L4.98626 39.9981V19.9991C4.98626 15.5578 6.91184 11.567 9.97251 8.81941C11.4116 7.53118 13.1007 6.51321 14.9588 5.85784C16.5173 5.30156 18.1974 4.99977 19.945 4.99977C28.2059 4.99977 34.9015 11.7157 34.9015 19.9991C34.9015 28.2825 28.2037 34.9984 19.945 34.9984V39.9981C30.9603 39.9981 39.8878 31.0436 39.8878 19.9991C39.8878 8.95454 30.9603 0 19.945 0Z'])x.fill(new Path2D(d),'evenodd');const tx=new T.CanvasTexture(c);tx.colorSpace=T.SRGBColorSpace;tx.anisotropy=8;
+        const mark=new T.Mesh(new T.SphereGeometry(r*1.012,18,14,Math.PI*1.5-.52,1.04,.62,.98),new T.MeshStandardMaterial({map:tx,transparent:true,roughness:.4,polygonOffset:true,polygonOffsetFactor:-2}));mark.scale.copy(dome.scale);mark.position.copy(dome.position);G.add(mark)}
+      G.traverse(o=>{if(o.isMesh){o.frustumCulled=false;if(!o.material.transparent){o.castShadow=true;o.material.side=T.DoubleSide}}});
+      G.scale.setScalar(k);G.position.copy(hb.worldToLocal(cen.clone()));G.quaternion.copy(hb.getWorldQuaternion(Q()).invert()).multiply(Q().setFromAxisAngle(V(0,1,0),yaw));hb.add(G);this.helmet=G}
+    // skis with a waist, a raised shovel and the name on top and below
+    const side=new T.MeshStandardMaterial({color:0x17151d,roughness:.4}),top=new T.MeshStandardMaterial({map:A.skiTop,roughness:.32}),bot=new T.MeshStandardMaterial({map:A.skiBase,roughness:.35}),L=1.74,g=new T.BoxGeometry(.112,.016,L,2,1,28),p=g.attributes.position;
+    for(let i=0;i<p.count;i++){const z=p.getZ(i),k=z/(L/2),t=Math.max(0,-k-.74)/.26,b=Math.max(0,k-.93)/.07;p.setY(i,p.getY(i)*(1-.35*Math.abs(k))+.135*t*t+.02*b);p.setX(i,p.getX(i)*(.76+.26*k*k)*(t>.55?Math.sqrt(Math.max(.04,1-((t-.55)/.45)**2)):1))}g.computeVertexNormals();
+    const bind=new T.MeshStandardMaterial({color:0xe9e5ea,roughness:.45});
+    for(const q of this.legs){const s=q.ski=new T.Group(),m=new T.Mesh(g,[side,side,top,bot,side,side]);m.castShadow=m.receiveShadow=true;s.add(m);for(const[z,l]of[[-.155,.085],[.17,.12]]){const c=new T.Mesh(new T.BoxGeometry(.075,.05,l),z<0?side:bind);c.position.set(0,.03,z);c.castShadow=true;s.add(c)}this.body.add(s)}
+    const pm=new T.MeshStandardMaterial({color:0x685BC7,roughness:.3,metalness:.2}),gm=new T.MeshStandardMaterial({color:0x111015,roughness:.8});for(const q of this.arms){const s=q.stick=new T.Group(),a=(g,m,y)=>{const o=new T.Mesh(g,m);o.position.y=y;o.castShadow=true;s.add(o)};a(new T.CylinderGeometry(.008,.0065,1.02,8),pm,-.52);a(new T.CylinderGeometry(.017,.014,.15,10),gm,.0);a(new T.CylinderGeometry(.045,.040,.008,14),gm,-.96);
+      // the model's hands are open and have no fingers to close: each is drawn small, inside a gloved fist that sits on the grip of its pole
+      {const f=new T.Mesh(new T.SphereGeometry(.052,14,10),new T.MeshStandardMaterial({color:0x17161c,roughness:.85}));f.scale.set(1,1.25,1.08);f.position.y=-.012;f.castShadow=true;s.add(f);this.b[q.c].scale.setScalar(.5)}this.body.add(s)}
+    this.lean=0;this.push=0;this.ys=null;this.vs=0;this.ride=0;this.crouch=0;this.air=0;this.sq=0;this.up=V(0,1,0);this.tumble=V();this.vib=0}
+  // turns a bone by d away from how it stands at rest, and says where it then begins
+  put(n,d){const r=this.rest[n],q=d.clone().multiply(r.q),pq=r.up?this.wq[r.up]:this.base;this.b[n].quaternion.copy(pq.clone().invert().multiply(q));this.wq[n]=q}
+  at(n){const r=this.rest[n];if(!this.wp[n]){const u=r.up;this.wp[n]=this.at(u).clone().add(r.l.clone().applyQuaternion(this.wq[u]))}return this.wp[n]}
+  reach(q,to,pole){const a=this.at(q.a),d=V().subVectors(to,a),L=clamp(d.length(),Math.abs(q.l1-q.l2)+.02,q.l1+q.l2-.003);d.normalize();const x=(q.l1**2-q.l2**2+L*L)/(2*L),h=Math.sqrt(Math.max(0,q.l1**2-x*x)),n=pole.clone().addScaledVector(d,-pole.dot(d)).normalize(),k=a.clone().addScaledVector(d,x).addScaledVector(n,h),e=a.clone().addScaledVector(d,L);this.put(q.a,turn(q.d1,q.pole,V().subVectors(k,a),n));this.put(q.b,turn(q.d2,q.pole,V().subVectors(e,k),n));return e}
+  update(g,dt,t){const e=(k,to,r)=>{this[k]+=(to-this[k])*(1-Math.exp(-dt*r))};this.wq={};this.wp={};
+    // the snow pushes toward the inside of the turn, and the body leans in against it
+    const dead=!!g.dead,on=clamp((Math.abs(g.edge)-.03)/.18,0,1);e('push',g.air||dead?0:-Math.sign(g.slip)*clamp(g.g,0,1.8)*on,7);const push=this.push;
+    // the height of the body runs on its own soft spring
+    if(this.ys===null||Math.abs(this.ys-g.y)>1.5||g.time<.05){this.ys=g.y;this.vs=g.vy}this.vs+=(g.vy-this.vs)*(1-Math.exp(-dt*3.4));this.ys+=this.vs*dt;this.ys+=(g.y-this.ys)*(1-Math.exp(-dt*3.4));this.ride=g.air?this.ride*Math.exp(-dt*8):clamp(this.ys-g.y,-.27,.15);
+    // a pole goes in as each turn begins: the hand on the new inside reaches forward and down, then comes back
+    {const es=Math.abs(g.edge)>.12?Math.sign(g.edge):0;if(es&&es!==this.pes&&!g.air&&!dead){this.pt=.44;this.po=es}if(es)this.pes=es;this.pt=Math.max(0,(this.pt||0)-dt)}
+    e('lean',dead?0:clamp(Math.atan(push)*.74+g.edge*.24,-.98,.98),8);e('crouch',g.air?.42:g.tuck,g.air?6:3.6);e('air',g.air?1:0,g.air?7:11);if(g.impact>0){this.sq=Math.max(this.sq,clamp(g.impact/9,0,1));g.impact=0}e('sq',0,5);
+    const n=V(-g.hx,1,g.hs).normalize();if(g.air)n.lerp(UP,.45).normalize();this.up.lerp(n,1-Math.exp(-dt*(g.air?3:7))).normalize();this.root.position.set(g.x,g.y-(g.air?0:.006),-g.s);
+    this.root.quaternion.copy(Q().setFromUnitVectors(UP,this.up).multiply(Q().setFromAxisAngle(UP,-g.yaw)));
+    if(dead){const spin=11*Math.exp(-g.deadT*1.5);this.tumble.x+=dt*spin;if(spin<1.6){const to=Math.round((this.tumble.x-1.5)/6.2832)*6.2832+1.5;this.tumble.x+=(to-this.tumble.x)*(1-Math.exp(-dt*5))}this.tumble.y+=dt*2.6*Math.exp(-g.deadT*2)}else this.tumble.set(0,0,0);this.body.rotation.set(-this.tumble.x,this.tumble.y,Math.sin(this.tumble.x)*.4);this.body.position.y=dead?.14+Math.abs(Math.sin(this.tumble.x))*.34*Math.exp(-g.deadT*1.4):0;
+    const L=this.lean,S=Math.sin(L),C=Math.cos(L),j=this.ride,wob=g.stumble>0?Math.sin(t*19)*.26*g.stumble:0,A=this.air,K=this.crouch;
+    const H=mix(.845,.665,K)-.20*this.sq-.05*Math.abs(L)-.10*A,hip=V(S*H*.98+wob*.25,C*H+.045+j+A*.10,mix(.17,.27,K)+.07*this.sq);
+    // hips, spine, head. the chest stays quieter than the legs and keeps facing down the hill
+    const tl=L*.36+wob,pitch=mix(.60,1.17,K)-.18*A+.25*this.sq,look=clamp(g.yaw*(A>.5?.08:.45),-.62,.62),frame=(p,l,y)=>Q().setFromEuler(new T.Euler(-p,y,-l,'YZX')),chest=frame(pitch,tl,look),pel=frame(pitch*.52,mix(L,tl,.45),look*.35);
+    this.b.Hips.position.copy(hip.clone().applyMatrix4(this.baseM));this.wp.Hips=hip;this.put('Hips',pel);this.put('Spine02',Q().slerpQuaternions(pel,chest,.4));this.put('Spine01',Q().slerpQuaternions(pel,chest,.75));this.put('Spine',chest);this.put('neck',frame(pitch*.42,tl*.5,look*.9));this.put('Head',frame(mix(.10,.26,K),tl*.18,clamp(g.yaw*.62+g.edge*.12,-.9,.9)));
+    for(const q of this.legs){const o=q.o,inn=o===Math.sign(L)?Math.abs(L):0,edge=clamp(L*1.02,-.95,.95)*(1-A),x=o*mix(.150,.185,Math.abs(L)),lift=A*(.10+.02*o),y=.016+lift+Math.abs(Math.sin(edge))*.03,z=-inn*.17,roll=Q().setFromEuler(new T.Euler(A*.12+(dead?.35*o:0),dead?.7*o*Math.min(1,g.deadT*3):0,-edge));
+      q.ski.position.set(x,y,z-.06);q.ski.quaternion.copy(roll);const ank=V(0,.172,.045).applyQuaternion(roll).add(q.ski.position);this.reach(q,ank,V(o*.10+S*.55,.12,-1));const f=roll.clone().multiply(Q().setFromAxisAngle(UP,.12*o));this.put(q.c,f);this.put(q.toe,f)}
+    const right=V(1,0,0).applyQuaternion(chest),up=V(0,1,0).applyQuaternion(chest),sway=Math.sin(t*2.1)*.018;
+    for(const q of this.arms){const o=q.o,inside=o===Math.sign(L)?Math.abs(L):-Math.abs(L),plant=Math.max(0,o*g.edge)*(1-A)*(1-K)+(o===this.po?Math.sin(Math.PI*clamp((this.pt||0)/.44,0,1)):0)*(1-K)*2.6;this.put(q.sh,chest);const s=this.at(q.a).clone(),hand=s.clone().addScaledVector(right,o*mix(.20,-.05,K)+o*A*.20).add(V(0,mix(-.30,-.16,K)+A*.20-inside*.16+sway*o,mix(-.35,-.40,K)+A*.12-plant*.08));hand.y-=Math.min(plant,2.6)*.045;if(dead){const f=Math.exp(-g.deadT*1.4);hand.add(V(o*.3+Math.sin(t*13+o)*.22*f,.35+Math.cos(t*11+o*2)*.28*f,.2))}
+      const e=this.reach(q,hand,V(o*.9,-.55,.55)),fq=this.wq[q.b].clone().multiply(this.rest[q.b].q.clone().invert());this.put(q.c,fq);const grip=e.clone().add(V().subVectors(e,this.at(q.b)).normalize().multiplyScalar(.045));
+      const d=V(o*(.10+.26*A)+S*.1,mix(-.70,.02,K)+A*.25,mix(.66,1,K)).normalize();q.stick.position.copy(grip);q.stick.quaternion.setFromUnitVectors(V(0,-1,0),d)}
+    this.root.updateMatrixWorld(true)}
+  foot(i,out){return this.legs[i].ski.getWorldPosition(out)}
+}
