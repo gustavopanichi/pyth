@@ -12,7 +12,7 @@ export class Skier{
   trip(what){if(this.dead)return;if(this.time-this.lastStumble<3&&this.time-this.lastStumble>.25){this.fall(what);return}if(this.time-this.lastStumble<=.25)return;this.lastStumble=this.time;this.stumble=1;this.vx*=.74;this.vs*=.74;this.events.push(['stumble',what])}
   fall(what){if(this.dead)return;this.dead=what;this.best=this.s;this.deadT=0;this.events.push(['fall',what])}
   // steer -1..1, touching: a thumb is down (off: tuck)
-  step(dt,{steer=0,touching=false}={}){
+  step(dt,{steer=0,touching=false,gas=0}={}){
     const C=this.course,c=CFG;this.time+=dt;if(this.dead){this.deadT+=dt;this.slide(dt);return}
     this.stumble=Math.max(0,this.stumble-dt);const shaky=this.stumble>0;let st=clamp(steer,-1,1);if(shaky)st=st*.5+.35*Math.sin(this.time*17)*this.stumble;
     this.edge+=(st-this.edge)*(1-Math.exp(-dt/c.edgeTime));
@@ -26,10 +26,12 @@ export class Skier{
       const v=Math.hypot(f,r)||1;this.slip=Math.atan2(r,Math.max(1,f));
       const grip=mix(mix(c.gripGroomed,c.gripPowder,sn.pow),c.gripIce,sn.ice)*(shaky?.7:1)*Math.max(1,v/28),hold=Math.min(Math.abs(r),grip*dt);this.g=hold/dt/G;r-=Math.sign(r)*hold;
       this.skid=sst(.10,.55,Math.abs(this.slip));
-      this.tuck+=((!touching&&Math.abs(this.edge)<.12?1:0)-this.tuck)*(1-Math.exp(-dt*3));
+      this.tuck+=((gas>0||(!touching&&Math.abs(this.edge)<.12)?1:0)*(gas<0?0:1)-this.tuck)*(1-Math.exp(-dt*(gas?6:3)));
       const vt=C.fast(this.s),drag=c.pull*G*.27/(vt*vt)*(mix(c.standDrag,1,this.tuck)+c.powderDrag*sn.pow)*v*v+.3+this.skid*c.skidBrake*mix(1,.45,sn.ice)*sst(.55,1.15,v/this.floor());f-=Math.min(Math.abs(f),drag*dt)*Math.sign(f);
+      // up on the keyboard: a push and a deep tuck, to about a fifth over the speed the slope gives. down: the brakes, to a crawl
+      if(gas>0&&f<vt*1.22)f+=4.5*dt;else if(gas<0&&f>6)f-=Math.min(f-6,(7+.16*f)*dt);
       this.vx=f*S+r*K;this.vs=f*K-r*S;
-      const lo=this.floor(),w=this.v;if(w<lo&&!shaky){this.vs+=11*dt*sst(0,3,lo-w)}
+      const lo=gas<0?5:this.floor(),w=this.v;if(w<lo&&!shaky){this.vs+=11*dt*sst(0,3,lo-w)}
       if(this.vs<3)this.vs=3;
       const vt2=hx*this.vx+hs*this.vs;
       if(this.time-this.jumpAt<.13){this.jumpAt=-9;this.air=true;this.airT=0;this.vy=Math.max(vt2,this.vy)+c.jump+c.jumpHeld*this.charge;this.events.push(['jump'])}
